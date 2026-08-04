@@ -30,6 +30,23 @@ async function request(path, { method = 'GET', body, auth = false } = {}) {
   return data;
 }
 
+async function uploadPhoto(file) {
+  const token = getToken();
+  const formData = new FormData();
+  formData.append('photo', file);
+  const res = await fetch(`${BASE_URL}/api/uploads`, {
+    method: 'POST',
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+    body: formData, // no Content-Type header — the browser sets the multipart boundary itself
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    if (res.status === 401) clearToken();
+    throw new Error(data.error || `Upload failed (${res.status})`);
+  }
+  return data; // { url }
+}
+
 export const api = {
   login: (password) => request('/api/auth/login', { method: 'POST', body: { password } }),
   changePassword: (newPassword) =>
@@ -42,6 +59,7 @@ export const api = {
   removeMember: (id) => request(`/api/members/${id}`, { method: 'DELETE', auth: true }),
   reorderMembers: (orderedIds) =>
     request('/api/members/reorder', { method: 'PUT', body: { orderedIds }, auth: true }),
+  uploadPhoto,
 
   getSettings: () => request('/api/settings'),
   updateSettings: (patch) => request('/api/settings', { method: 'PUT', body: patch, auth: true }),

@@ -2,19 +2,53 @@ import { useState } from 'react';
 import { api } from '../api.js';
 import Avatar from './Avatar.jsx';
 
+const MAX_PHOTO_BYTES = 3 * 1024 * 1024;
+
 export default function AdminPanel({ members, settings, onClose, onChanged, onLogout }) {
   const [newName, setNewName] = useState('');
-  const [newPhotoUrl, setNewPhotoUrl] = useState('');
+  const [newPhotoUrl, setNewPhotoUrl] = useState(null); // set once the picked file finishes uploading
+  const [uploadingNew, setUploadingNew] = useState(false);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [startDate, setStartDate] = useState(settings.start_date);
   const [skipWeekends, setSkipWeekends] = useState(settings.skip_weekends);
   const [newPassword, setNewPassword] = useState('');
   const [pwMessage, setPwMessage] = useState('');
-  const [editingPhotoId, setEditingPhotoId] = useState(null);
-  const [editingPhotoValue, setEditingPhotoValue] = useState('');
+  const [uploadingMemberId, setUploadingMemberId] = useState(null);
 
   const activeCount = members.filter((m) => m.active).length;
+
+  function validatePhotoFile(file) {
+    if (!file) return null;
+    if (!['image/jpeg', 'image/png', 'image/webp', 'image/gif'].includes(file.type)) {
+      return 'Please choose a JPEG, PNG, WEBP, or GIF image';
+    }
+    if (file.size > MAX_PHOTO_BYTES) {
+      return 'Image is too large — please pick one under 3MB';
+    }
+    return null;
+  }
+
+  async function handleNewPhotoSelect(e) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const problem = validatePhotoFile(file);
+    if (problem) {
+      setError(problem);
+      e.target.value = '';
+      return;
+    }
+    setError('');
+    setUploadingNew(true);
+    try {
+      const { url } = await api.uploadPhoto(file);
+      setNewPhotoUrl(url);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setUploadingNew(false);
+    }
+  }
 
   async function addMember(e) {
     e.preventDefault();
@@ -22,9 +56,9 @@ export default function AdminPanel({ members, settings, onClose, onChanged, onLo
     setBusy(true);
     setError('');
     try {
-      await api.addMember(newName.trim(), newPhotoUrl.trim() || undefined);
+      await api.addMember(newName.trim(), newPhotoUrl || undefined);
       setNewName('');
-      setNewPhotoUrl('');
+      setNewPhotoUrl(null);
       onChanged();
     } catch (err) {
       setError(err.message);
@@ -64,22 +98,26 @@ export default function AdminPanel({ members, settings, onClose, onChanged, onLo
     }
   }
 
-  function startEditPhoto(member) {
-    setEditingPhotoId(member.id);
-    setEditingPhotoValue(member.photo_url || '');
-  }
-
-  async function savePhoto(id) {
-    setBusy(true);
+  async function handleMemberPhotoSelect(memberId, e) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const problem = validatePhotoFile(file);
+    if (problem) {
+      setError(problem);
+      e.target.value = '';
+      return;
+    }
     setError('');
+    setUploadingMemberId(memberId);
     try {
-      await api.updateMember(id, { photo_url: editingPhotoValue.trim() || null });
-      setEditingPhotoId(null);
+      const { url } = await api.uploadPhoto(file);
+      await api.updateMember(memberId, { photo_url: url });
       onChanged();
     } catch (err) {
       setError(err.message);
     } finally {
-      setBusy(false);
+      setUploadingMemberId(null);
+      e.target.value = '';
     }
   }
 
@@ -127,35 +165,28 @@ export default function AdminPanel({ members, settings, onClose, onChanged, onLo
         <div className="admin-panel-section">
           <h4>Team ({activeCount}/10)</h4>
           {activeSorted.map((m, i) => (
-            <div key={m.id}>
-              <div className="member-row">
-                <span className="order-badge">{i + 1}</span>
-                <button
-                  type="button"
-                  onClick={() => startEditPhoto(m)}
-                  title="Edit photo"
-                  style={{ background: 'none', border: 'none', padding: 0 }}
-                >
-                  <Avatar name={m.name} photoUrl={m.photo_url} size={28} />
-                </button>
-                <span className="member-name">{m.name}</span>
-                <button className="btn ghost small" disabled={busy || i === 0} onClick={() => move(m.id, -1)}>↑</button>
-                <button className="btn ghost small" disabled={busy || i === activeSorted.length - 1} onClick={() => move(m.id, 1)}>↓</button>
-                <button className="btn danger small" disabled={busy} onClick={() => removeMember(m.id)}>Remove</button>
-              </div>
-              {editingPhotoId === m.id && (
-                <div style={{ display: 'flex', gap: 6, padding: '6px 0 10px 26px' }}>
-                  <input
-                    type="text"
-                    placeholder="Photo URL (leave blank for initials)"
-                    value={editingPhotoValue}
-                    onChange={(e) => setEditingPhotoValue(e.target.value)}
-                    style={{ flex: 1, padding: '6px 8px', border: '1.5px solid var(--line-strong)', borderRadius: 6, fontSize: '0.8rem' }}
-                  />
-                  <button className="btn small" disabled={busy} onClick={() => savePhoto(m.id)}>Save</button>
-                  <button className="btn ghost small" onClick={() => setEditingPhotoId(null)}>Cancel</button>
-                </div>
-              )}
+            <div key={m.id} className="member-row">
+              <span className="order-badge">{i + 1}</span>
+              <label
+                title="Click to change photo"
+                style={{ cursor: 'pointer', position: 'relative', display: 'inline-block' }}
+              >
+                <Avatar name={m.name} photoUrl={m.photo_url} size={28} />
+                <input
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp,image/gif"
+                  onChange={(e) => handleMemberPhotoSelect(m.id, e)}
+                  disabled={uploadingMemberId === m.id}
+                  style={{ position: 'absolute', inset: 0, opacity: 0, cursor: 'pointer', width: 28, height: 28 }}
+                />
+              </label>
+              <span className="member-name">
+                {m.name}
+                {uploadingMemberId === m.id && <span style={{ fontSize: '0.7rem', color: 'var(--ink-soft)', marginLeft: 6 }}>uploading…</span>}
+              </span>
+              <button className="btn ghost small" disabled={busy || i === 0} onClick={() => move(m.id, -1)}>↑</button>
+              <button className="btn ghost small" disabled={busy || i === activeSorted.length - 1} onClick={() => move(m.id, 1)}>↓</button>
+              <button className="btn danger small" disabled={busy} onClick={() => removeMember(m.id)}>Remove</button>
             </div>
           ))}
           {activeSorted.length === 0 && (
@@ -171,16 +202,21 @@ export default function AdminPanel({ members, settings, onClose, onChanged, onLo
               disabled={activeCount >= 10 || busy}
               style={{ padding: '8px 10px', border: '1.5px solid var(--line-strong)', borderRadius: 8 }}
             />
-            <div style={{ display: 'flex', gap: 8 }}>
-              <input
-                type="text"
-                placeholder="Photo URL (optional)"
-                value={newPhotoUrl}
-                onChange={(e) => setNewPhotoUrl(e.target.value)}
-                disabled={activeCount >= 10 || busy}
-                style={{ flex: 1, padding: '8px 10px', border: '1.5px solid var(--line-strong)', borderRadius: 8 }}
-              />
-              <button className="btn primary small" type="submit" disabled={activeCount >= 10 || busy}>Add</button>
+            <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+              <Avatar name={newName || '?'} photoUrl={newPhotoUrl} size={32} />
+              <label className="btn ghost small" style={{ cursor: 'pointer' }}>
+                {uploadingNew ? 'Uploading…' : newPhotoUrl ? 'Change photo' : 'Add photo (optional)'}
+                <input
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp,image/gif"
+                  onChange={handleNewPhotoSelect}
+                  disabled={activeCount >= 10 || busy || uploadingNew}
+                  style={{ display: 'none' }}
+                />
+              </label>
+              <button className="btn primary small" type="submit" disabled={activeCount >= 10 || busy || uploadingNew} style={{ marginLeft: 'auto' }}>
+                Add
+              </button>
             </div>
           </form>
           {activeCount >= 10 && <p style={{ fontSize: '0.78rem', color: 'var(--brick)' }}>Team is capped at 10 active members.</p>}

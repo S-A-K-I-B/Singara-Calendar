@@ -94,18 +94,19 @@ This outputs a static site into `frontend/dist/`, which you can preview with
     shifts to Aug 6, and so on — indefinitely, until compensated by another shift.
     Un-marking "Missed" (switching it back to Pending or Done) undoes that
     cascade cleanly, so a misclick is easy to fix.
-  - Open the **Admin** panel to add/remove/reorder team members (each with an
-    optional photo URL — click a member's avatar to add or change it; members
-    without a photo show colored initials instead), change the rotation's start
-    date, toggle whether weekends are skipped, and change the admin password.
+  - Open the **Admin** panel to add/remove/reorder team members (each can have
+    a photo — click a member's avatar to upload/change it, JPEG/PNG/WEBP/GIF
+    up to 3MB; members without a photo show colored initials instead), change
+    the rotation's start date, toggle whether weekends are skipped, and change
+    the admin password.
 - If a member is removed, only **future, unmarked** days are recalculated —
   anything already marked Done/Missed/Rescheduled stays exactly as it was, so
   history is never rewritten.
 - Team size is capped at 10 active members, per the original brief — this is
   enforced by the backend, not just the UI.
-- Member photos are just image URLs (e.g. a link to a photo hosted anywhere
-  public) — there's no file upload/storage built in. If you'd rather have
-  people upload photos directly, that's a bigger change; ask and I can build it.
+- Uploaded photos are saved to `backend/uploads/` and served at
+  `<backend-url>/uploads/<filename>`. See the **deployment** section below for
+  an important note about this folder surviving restarts on free hosting tiers.
 
 ---
 
@@ -130,17 +131,19 @@ You need to host two things: the backend (API + data file) and the frontend
 There's no database engine to provision — the backend has zero native
 dependencies, so `npm install` on the host just works without any build tools.
 
-**Note on data persistence:** the app stores everything in one file,
-`backend/data.json`, written to disk on every change. Most free-tier hosting
-(including Render's free web services) uses an *ephemeral* disk — the file can
-be wiped on restart/redeploy. For a small internal tool this is often fine to
-start with, but if you want the schedule history to survive restarts
-long-term:
-- upgrade to a Render plan with a persistent disk and mount `backend/data.json`'s
-  directory on it (set `DATA_FILE` env var to point at the mounted path), or
-- ask me to swap the JSON store for a small managed database (e.g. a free
-  Render/Railway Postgres instance) if you outgrow this — it's a contained
-  change limited to `backend/src/store.js`.
+**Note on data persistence:** the app stores its data in `backend/data.json`
+(written on every change) and uploaded member photos in `backend/uploads/`.
+Most free-tier hosting (including Render's free web services) uses an
+*ephemeral* disk — both can be wiped on restart/redeploy. For a small internal
+tool this is often fine to start with, but if you want the schedule history
+and photos to survive restarts long-term:
+- upgrade to a Render plan with a persistent disk and mount it over
+  `backend/data.json`'s directory and `backend/uploads/` (set the `DATA_FILE`
+  and `UPLOADS_DIR` env vars to point at the mounted paths), or
+- ask me to swap these for a small managed database + object storage (e.g. a
+  free Render/Railway Postgres instance plus something like Cloudinary or S3
+  for photos) if you outgrow this — it's a contained change limited to
+  `backend/src/store.js` and the upload endpoint in `backend/src/server.js`.
 
 ### Frontend → Vercel or Netlify
 
@@ -201,6 +204,7 @@ All endpoints are prefixed with the backend URL.
 | POST | `/api/members` | admin | `{ name, photo_url? }` add a member |
 | PUT | `/api/members/:id` | admin | `{ name?, active?, photo_url? }` edit/remove |
 | PUT | `/api/members/reorder` | admin | `{ orderedIds: [...] }` |
+| POST | `/api/uploads` | admin | multipart form, field `photo` → `{ url }` — upload a member photo (JPEG/PNG/WEBP/GIF, max 3MB) |
 | GET | `/api/settings` | — | `{ start_date, skip_weekends }` |
 | PUT | `/api/settings` | admin | update rotation settings |
 | GET | `/api/calendar?year=&month=` | — | full month of assignments/statuses |
@@ -210,5 +214,3 @@ All endpoints are prefixed with the backend URL.
 | POST | `/api/calendar/:date/undo-reschedule` | admin | reverts a swap on this date back to normal |
 
 Admin routes need `Authorization: Bearer <token>` from the login response.
-#   S i n g a r a - C a l e n d a r  
- 
