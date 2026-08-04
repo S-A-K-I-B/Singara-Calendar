@@ -107,7 +107,7 @@ export default function App() {
         <div className="brand">
           <SingaraStamp status="done" size={34} />
           <div>
-            <h1>Singara Log</h1>
+            <h1>ABD Singara Calendar</h1>
             <div className="tagline">Who's buying today?</div>
           </div>
         </div>
