@@ -105,7 +105,7 @@ export default function App() {
     <div className="app">
       <header className="app-header">
         <div className="brand">
-          <SingaraStamp status="done" size={34} />
+          <img src="/singara.png" alt="Singara" style={{ width: 60, height: 60, objectFit: 'contain' }} />
           <div>
             <h1>ABD Singara Calendar</h1>
             <div className="tagline">Who's buying today?</div>
