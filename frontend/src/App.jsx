@@ -153,7 +153,7 @@ export default function App() {
             </div>
             {todayAssignment && (
               <div className="banner-photo">
-                <Avatar name={todayAssignment.member_name} photoUrl={todayAssignment.member_photo_url} size={62} ringColor="var(--paper)" />
+                <Avatar name={todayAssignment.member_name} photoUrl={todayAssignment.member_photo_url} size={80} ringColor="var(--paper)" />
                 <span className="status-badge">
                   <SingaraStamp status={todayAssignment.status} size={20} />
                 </span>

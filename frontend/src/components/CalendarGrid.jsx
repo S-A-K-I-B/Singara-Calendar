@@ -37,7 +37,7 @@ export default function CalendarGrid({ year, month, days, onSelectDay }) {
 
         {a && (
           <div className="day-person">
-            <Avatar name={a.member_name} photoUrl={a.member_photo_url} size={30} />
+            <Avatar name={a.member_name} photoUrl={a.member_photo_url} size={50} />
             <span className="assignee">{a.member_name}</span>
           </div>
         )}
