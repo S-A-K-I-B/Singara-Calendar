@@ -1,16 +1,17 @@
-// A tiny, dependency-free data store backed by a single JSON file.
-// This app's data volume is small (a handful of members, a few hundred
-// day-records a year) so synchronous file read/write is simple, reliable,
-// and — importantly — has zero native dependencies to compile, which
-// matters a lot when deploying to constrained or minimal build environments.
+// A tiny data store. By default it's backed by a single local JSON file —
+// fine for local dev, but wiped on every restart on free hosting tiers.
+// If SUPABASE_URL and SUPABASE_KEY are set, it stores the same data as one
+// row in a Supabase Postgres table instead, which survives restarts.
 
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import bcrypt from 'bcryptjs';
+import { supabase, supabaseEnabled } from './supabase.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DATA_FILE = process.env.DATA_FILE || path.join(__dirname, '..', 'data.json');
+const SUPABASE_TABLE = process.env.SUPABASE_TABLE || 'app_state';
 
 function todayStr() {
   return new Date().toISOString().slice(0, 10);
@@ -19,41 +20,63 @@ function todayStr() {
 function freshData() {
   const defaultPassword = process.env.INITIAL_ADMIN_PASSWORD || 'singara-admin';
   console.log('----------------------------------------------------------');
-  console.log('No data file found — creating one with a default admin password.');
+  console.log('No existing data found — creating a fresh store with a default admin password.');
   console.log(`Default admin password: ${defaultPassword}`);
   console.log('Please log in and change it immediately (Admin > Change Password).');
   console.log('----------------------------------------------------------');
   return {
-    members: [], // { id, name, photo_url, order_index, active }
-    overrides: {}, // date -> { member_id, swapped_with } — set when two dates are swapped via reschedule
-    statuses: {}, // date -> { status, note, updated_at } — one entry per date, for whoever is assigned there
-    shift_events: [], // dates (YYYY-MM-DD) on which a "missed" cascaded the rotation forward by a day
+    members: [],
+    overrides: {},
+    statuses: {},
+    shift_events: [],
     settings: { start_date: todayStr(), skip_weekends: true },
     admin: { password_hash: bcrypt.hashSync(defaultPassword, 10) },
     next_member_id: 1,
   };
 }
 
+function normalize(loaded) {
+  if (!Array.isArray(loaded.shift_events)) loaded.shift_events = [];
+  if (!loaded.overrides) loaded.overrides = {};
+  if (!loaded.statuses) loaded.statuses = {};
+  return loaded;
+}
+
 let data;
 
-function load() {
-  if (!fs.existsSync(DATA_FILE)) {
-    data = freshData();
-    persist();
+export async function init() {
+  if (supabaseEnabled) {
+    const { data: rows, error } = await supabase.from(SUPABASE_TABLE).select('data').eq('id', 1).maybeSingle();
+    if (error) throw new Error(`Supabase load failed: ${error.message}`);
+    if (!rows) {
+      data = freshData();
+      await persist();
+    } else {
+      data = normalize(rows.data);
+    }
+    console.log('Data store: Supabase (persists across restarts)');
   } else {
-    data = JSON.parse(fs.readFileSync(DATA_FILE, 'utf-8'));
-    // Backward-compat: older data files won't have these fields yet.
-    if (!Array.isArray(data.shift_events)) data.shift_events = [];
-    if (!data.overrides) data.overrides = {};
-    if (!data.statuses) data.statuses = {};
+    if (!fs.existsSync(DATA_FILE)) {
+      data = freshData();
+      persist();
+    } else {
+      data = normalize(JSON.parse(fs.readFileSync(DATA_FILE, 'utf-8')));
+    }
+    console.log(`Data store: local file (${DATA_FILE}) — wiped on restart on most free hosting tiers`);
   }
 }
 
 function persist() {
+  if (supabaseEnabled) {
+    return supabase
+      .from(SUPABASE_TABLE)
+      .upsert({ id: 1, data, updated_at: new Date().toISOString() })
+      .then(({ error }) => {
+        if (error) console.error('Supabase save failed:', error.message);
+      });
+  }
   fs.writeFileSync(DATA_FILE, JSON.stringify(data, null, 2));
 }
-
-load();
 
 // ---------- members ----------
 

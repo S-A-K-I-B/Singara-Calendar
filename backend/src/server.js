@@ -10,16 +10,17 @@ import { fileURLToPath } from 'url';
 import * as store from './store.js';
 import { signAdminToken, requireAdmin } from './auth.js';
 import { rotationIndexForDate, memberForIndex, datesInMonth, isRotationDay, shiftCountForDate } from './rotation.js';
+import { supabase, supabaseEnabled, SUPABASE_BUCKET } from './supabase.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const UPLOADS_DIR = process.env.UPLOADS_DIR || path.join(__dirname, '..', 'uploads');
-fs.mkdirSync(UPLOADS_DIR, { recursive: true });
+if (!supabaseEnabled) fs.mkdirSync(UPLOADS_DIR, { recursive: true });
 
 const app = express();
 app.set('trust proxy', true); // so req.protocol is correct behind a host's HTTPS proxy (e.g. Render)
 app.use(cors());
 app.use(express.json());
-app.use('/uploads', express.static(UPLOADS_DIR));
+if (!supabaseEnabled) app.use('/uploads', express.static(UPLOADS_DIR));
 
 const PORT = process.env.PORT || 4000;
 
@@ -28,13 +29,15 @@ const PORT = process.env.PORT || 4000;
 const ALLOWED_IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
 
 const upload = multer({
-  storage: multer.diskStorage({
-    destination: (req, file, cb) => cb(null, UPLOADS_DIR),
-    filename: (req, file, cb) => {
-      const ext = path.extname(file.originalname).toLowerCase();
-      cb(null, `${crypto.randomUUID()}${ext}`);
-    },
-  }),
+  storage: supabaseEnabled
+    ? multer.memoryStorage()
+    : multer.diskStorage({
+        destination: (req, file, cb) => cb(null, UPLOADS_DIR),
+        filename: (req, file, cb) => {
+          const ext = path.extname(file.originalname).toLowerCase();
+          cb(null, `${crypto.randomUUID()}${ext}`);
+        },
+      }),
   limits: { fileSize: 3 * 1024 * 1024 }, // 3MB
   fileFilter: (req, file, cb) => {
     if (!ALLOWED_IMAGE_TYPES.includes(file.mimetype)) {
@@ -45,9 +48,21 @@ const upload = multer({
 });
 
 app.post('/api/uploads', requireAdmin, (req, res) => {
-  upload.single('photo')(req, res, (err) => {
+  upload.single('photo')(req, res, async (err) => {
     if (err) return res.status(400).json({ error: err.message });
     if (!req.file) return res.status(400).json({ error: 'No file uploaded' });
+
+    if (supabaseEnabled) {
+      const ext = path.extname(req.file.originalname).toLowerCase();
+      const filename = `${crypto.randomUUID()}${ext}`;
+      const { error } = await supabase.storage
+        .from(SUPABASE_BUCKET)
+        .upload(filename, req.file.buffer, { contentType: req.file.mimetype });
+      if (error) return res.status(500).json({ error: `Supabase upload failed: ${error.message}` });
+      const { data } = supabase.storage.from(SUPABASE_BUCKET).getPublicUrl(filename);
+      return res.json({ url: data.publicUrl });
+    }
+
     const url = `${req.protocol}://${req.get('host')}/uploads/${req.file.filename}`;
     res.json({ url });
   });
@@ -233,6 +248,12 @@ app.post('/api/calendar/:date/undo-reschedule', requireAdmin, (req, res) => {
 
 app.get('/api/health', (req, res) => res.json({ ok: true }));
 
-app.listen(PORT, () => {
-  console.log(`Singara Calendar API listening on http://localhost:${PORT}`);
+store.init().then(() => {
+  app.listen(PORT, () => {
+    console.log(`Singara Calendar API listening on http://localhost:${PORT}`);
+  });
+}).catch((err) => {
+  console.error('Failed to start: could not initialize the data store.');
+  console.error(err.message);
+  process.exit(1);
 });
