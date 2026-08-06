@@ -31,6 +31,7 @@ export default function App() {
   const [showLogin, setShowLogin] = useState(false);
   const [showAdminPanel, setShowAdminPanel] = useState(false);
   const [loadError, setLoadError] = useState('');
+  const [loading, setLoading] = useState(true);
 
   const loadAll = useCallback(async () => {
     setLoadError('');
@@ -45,6 +46,8 @@ export default function App() {
       setSettings(sets);
     } catch (e) {
       setLoadError(e.message);
+    } finally {
+      setLoading(false);
     }
   }, [year, month, isAdmin]);
 
@@ -126,7 +129,15 @@ export default function App() {
         </p>
       )}
 
-      {members.length === 0 && !loadError && (
+      {loading && !loadError && (
+        <div className="empty-state">
+          <div className="loading-spinner" />
+          <h3>Loading the calendar…</h3>
+          <p>If the site's been quiet a while, the server can take up to 20-30 seconds to wake up.</p>
+        </div>
+      )}
+
+      {!loading && members.length === 0 && !loadError && (
         <div className="empty-state">
           <h3>No one's on the roster yet</h3>
           <p>{isAdmin ? 'Add your first team member from the Admin panel.' : 'Ask the admin to add the team to get started.'}</p>
@@ -134,7 +145,7 @@ export default function App() {
         </div>
       )}
 
-      {members.length > 0 && (
+      {!loading && members.length > 0 && (
         <>
           <div className="today-banner">
             <div>
