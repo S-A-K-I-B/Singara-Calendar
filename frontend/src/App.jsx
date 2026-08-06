@@ -138,12 +138,6 @@ export default function App() {
           <h3>Loading the calendar…</h3>
           <p>If the site's been quiet a while, the server can take up to 20-30 seconds to wake up.</p>
         </div>
-      )}{loading && !loadError && (
-        <div className="empty-state">
-          <div className="loading-spinner" />
-          <h3>Loading the calendar…</h3>
-          <p>If the site's been quiet a while, the server can take up to 20-30 seconds to wake up.</p>
-        </div>
       )}
 
       {!loading && members.length === 0 && !loadError && (
